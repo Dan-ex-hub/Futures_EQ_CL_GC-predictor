@@ -1,0 +1,12 @@
+{
+  "simple_blend_auc": 0.653,
+  "weighted_blend_auc": 0.653,
+  "ridge_meta_auc": 0.6546,
+  "final_ensemble_auc": 0.653,
+  "threshold": 0.55,
+  "model_weights": {
+    "lgbm": 0.4,
+    "xgb": 0.3,
+    "catboost": 0.3
+  }
+}

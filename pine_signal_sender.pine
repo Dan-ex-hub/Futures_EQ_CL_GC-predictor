@@ -1,0 +1,153 @@
+//@version=5
+indicator("ICT Futures Signal — ML Proxy", overlay=true, max_labels_count=500)
+
+// ══════════════════════════════════════════════════════════════════
+// ICT ML FUTURES SIGNAL — TRADINGVIEW PINE SCRIPT
+// 
+// HOW THIS WORKS:
+//   1. This script runs on your TradingView chart (ES1!, NQ1!, GC1!, CL1!)
+//   2. When confluence score >= min_conf, it draws a signal on the chart
+//   3. You create a TradingView Alert using this script's conditions
+//   4. When alert fires, TradingView sends a JSON webhook POST to your server
+//   5. Your server (tv_webhook_receiver.py) receives it, runs ML models,
+//      and places the order via Interactive Brokers if models confirm
+//
+// SETUP STEPS (see bottom of script for alert message format):
+//   1. Add this script to your ES1!, NQ1!, GC1!, CL1! charts
+//   2. Go to Alerts (clock icon) → Create Alert
+//   3. Condition: "ICT Long Signal" or "ICT Short Signal"
+//   4. Webhook URL: http://YOUR_SERVER_IP:8000/alert?secret=YOUR_SECRET
+//   5. Message: copy from alertcondition() calls at bottom of this script
+// ══════════════════════════════════════════════════════════════════
+
+// ── Inputs ────────────────────────────────────────────────────────
+atr_len    = input.int(14,    "ATR Length",            minval=5)
+disp_mult  = input.float(1.5, "Displacement ATR mult", step=0.1)
+min_conf   = input.int(3,     "Min Confluence Score",  minval=1, maxval=5)
+show_vwap  = input.bool(true, "Show VWAP")
+show_atr   = input.bool(false,"Show ATR bands")
+
+// ── Core indicators ───────────────────────────────────────────────
+atr_val    = ta.atr(atr_len)
+vwap_val   = ta.vwap(hlc3)
+[macd_line, signal_line, _] = ta.macd(close, 12, 26, 9)
+
+// ── Session filters ───────────────────────────────────────────────
+in_london  = not na(time(timeframe.period, "0200-0500", "America/New_York"))
+in_ny_open = not na(time(timeframe.period, "0830-1100", "America/New_York"))
+in_session = in_london or in_ny_open
+
+// ── ICT Conditions ────────────────────────────────────────────────
+
+// 1. Displacement: large candle range vs ATR
+displacement = (high - low) > (disp_mult * atr_val)
+
+// 2. BOS: close breaks 20-bar swing high/low
+swing_high = ta.highest(high, 20)[1]
+swing_low  = ta.lowest(low,   20)[1]
+bos_bull   = close > swing_high
+bos_bear   = close < swing_low
+
+// 3. VWAP position
+above_vwap = close > vwap_val
+below_vwap = close < vwap_val
+
+// 4. FVG (Fair Value Gap) proxy
+fvg_bull   = low > high[2]
+fvg_bear   = high < low[2]
+
+// 5. AMD phase: NY session = Distribution (highest quality)
+in_ny_dist = not na(time(timeframe.period, "0830-1100", "America/New_York"))
+
+// 6. Momentum confirmation
+mom_bull   = macd_line > signal_line
+mom_bear   = macd_line < signal_line
+
+// ── Confluence Scores ─────────────────────────────────────────────
+long_conf = (displacement ? 1 : 0)
+          + (bos_bull      ? 1 : 0)
+          + (above_vwap    ? 1 : 0)
+          + (fvg_bull      ? 1 : 0)
+          + (in_ny_dist    ? 1 : 0)
+
+short_conf = (displacement ? 1 : 0)
+           + (bos_bear     ? 1 : 0)
+           + (below_vwap   ? 1 : 0)
+           + (fvg_bear     ? 1 : 0)
+           + (in_ny_dist   ? 1 : 0)
+
+// ── Signal Conditions ─────────────────────────────────────────────
+// Key rule: shorts must be BELOW vwap (diagnose_features confirmed
+// shorts ABOVE vwap have 29.9% win rate — filtered by ML model too)
+long_signal  = in_session and long_conf  >= min_conf and bos_bull and above_vwap
+short_signal = in_session and short_conf >= min_conf and bos_bear and below_vwap
+
+// ── Plots ─────────────────────────────────────────────────────────
+plot(show_vwap ? vwap_val : na, "VWAP",
+     color=color.new(color.blue, 20), linewidth=2)
+
+plot(show_atr ? close + atr_val : na, "ATR +1",
+     color=color.new(color.gray, 80))
+plot(show_atr ? close - atr_val : na, "ATR -1",
+     color=color.new(color.gray, 80))
+
+// Signal arrows
+plotshape(long_signal,  title="Long",  style=shape.triangleup,
+          location=location.belowbar, color=color.new(color.green, 0),
+          size=size.normal, text="L")
+
+plotshape(short_signal, title="Short", style=shape.triangledown,
+          location=location.abovebar, color=color.new(color.red, 0),
+          size=size.normal, text="S")
+
+// Confluence score labels
+if long_signal
+    label.new(bar_index, low - atr_val * 0.6,
+              str.tostring(long_conf) + "/5 ▲",
+              style=label.style_label_up,
+              color=color.new(color.green, 10),
+              textcolor=color.white, size=size.small)
+
+if short_signal
+    label.new(bar_index, high + atr_val * 0.6,
+              str.tostring(short_conf) + "/5 ▼",
+              style=label.style_label_down,
+              color=color.new(color.red, 10),
+              textcolor=color.white, size=size.small)
+
+// NY session background
+bgcolor(in_ny_open ? color.new(color.blue, 95) : na, title="NY Session")
+bgcolor(in_london  ? color.new(color.orange, 97) : na, title="London Session")
+
+// ══════════════════════════════════════════════════════════════════
+// ALERT CONDITIONS
+// 
+// HOW TO SET UP IN TRADINGVIEW:
+//   1. Click the clock icon (Alerts) on the right sidebar
+//   2. Click "+ Create Alert"
+//   3. Condition: Select this indicator → "ICT Long Signal"
+//   4. Trigger: "Once Per Bar Close" (important — avoids duplicate alerts)
+//   5. Expiry: Open-ended
+//   6. Webhook URL: http://YOUR_SERVER_IP:8000/alert?secret=YOUR_SECRET
+//   7. Message: paste the JSON exactly as shown below
+//   8. Create separate alerts for Long and Short
+//   9. Repeat for each symbol: ES1!, NQ1!, GC1!, CL1!
+//
+// LONG ALERT MESSAGE (copy this into TradingView alert message box):
+// {"symbol":"{{ticker}}","side":"LONG","close":{{close}},"atr":{{plot_0}},"conf":{{long_conf}},"time":"{{timenow}}"}
+//
+// SHORT ALERT MESSAGE:
+// {"symbol":"{{ticker}}","side":"SHORT","close":{{close}},"atr":{{plot_0}},"conf":{{short_conf}},"time":"{{timenow}}"}
+//
+// NOTE: {{ticker}} auto-fills with ES1!, NQ1! etc.
+//       {{close}} auto-fills with current price
+//       {{timenow}} auto-fills with current UTC time
+// ══════════════════════════════════════════════════════════════════
+
+alertcondition(long_signal,
+    title   = "ICT Long Signal",
+    message = '{"symbol":"{{ticker}}","side":"LONG","close":{{close}},"atr":{{plot("ATR +1")}},"conf":' + str.tostring(long_conf) + ',"time":"{{timenow}}"}')
+
+alertcondition(short_signal,
+    title   = "ICT Short Signal",
+    message = '{"symbol":"{{ticker}}","side":"SHORT","close":{{close}},"atr":{{plot("ATR +1")}},"conf":' + str.tostring(short_conf) + ',"time":"{{timenow}}"}')

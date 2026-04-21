@@ -1,0 +1,93 @@
+name: Deploy to Oracle Cloud
+
+# Triggers ONLY when you push changes to models/ or core scripts
+# Skips if you only change README or Pine Script
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'models/**'
+      - 'ib_live_trader.py'
+      - 'tv_webhook_receiver.py'
+      - 'regime_engine.py'
+      - 'requirements.txt'
+
+jobs:
+  deploy:
+    name: Deploy Models + Restart Services
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── Step 1: Checkout your code ─────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true   # Important: pulls large model files via Git LFS
+
+      # ── Step 2: Copy files to server ───────────────────
+      - name: Copy models and scripts to Oracle server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.ORACLE_SERVER_IP }}
+          username: ubuntu
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          port: 22
+          source: |
+            models/lgbm_model.txt,
+            models/lgbm_features.json,
+            models/lgbm_threshold.json,
+            models/xgb_model.json,
+            models/xgb_features.json,
+            models/xgb_threshold.json,
+            models/catboost_model.cbm,
+            models/catboost_features.json,
+            models/catboost_threshold.json,
+            models/meta_lgbm_model.txt,
+            models/meta_lgbm_features.json,
+            models/meta_lgbm_threshold.json,
+            models/ensemble_weights.json,
+            models/ensemble_calibrator.pkl,
+            ib_live_trader.py,
+            tv_webhook_receiver.py,
+            regime_engine.py,
+            requirements.txt
+          target: /home/ubuntu/futures_model/
+          strip_components: 0
+
+      # ── Step 3: Restart services on server ─────────────
+      - name: Restart trading services
+        uses: appleboy/ssh-action@v1.0.0
+        with:
+          host: ${{ secrets.ORACLE_SERVER_IP }}
+          username: ubuntu
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          port: 22
+          script: |
+            cd /home/ubuntu/futures_model
+
+            # Install/update any new Python packages
+            .venv/bin/pip install -q -r requirements.txt
+
+            # Restart the live trader with new models
+            sudo systemctl restart ib_trader
+            sleep 5
+
+            # Restart webhook receiver
+            sudo systemctl restart tv_webhook
+            sleep 3
+
+            # Confirm services are running
+            echo "=== Service Status ==="
+            sudo systemctl is-active ib_trader   && echo "ib_trader: RUNNING" || echo "ib_trader: FAILED"
+            sudo systemctl is-active tv_webhook  && echo "tv_webhook: RUNNING" || echo "tv_webhook: FAILED"
+            sudo systemctl is-active ib_gateway  && echo "ib_gateway: RUNNING" || echo "ib_gateway: FAILED"
+
+            echo "=== Deploy complete: $(date) ==="
+
+      # ── Step 4: Notify if deploy failed ────────────────
+      - name: Notify on failure
+        if: failure()
+        run: |
+          echo "DEPLOYMENT FAILED — check GitHub Actions logs"
+          echo "Server: ${{ secrets.ORACLE_SERVER_IP }}"

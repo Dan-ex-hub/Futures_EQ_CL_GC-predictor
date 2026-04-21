@@ -1,0 +1,10 @@
+# Git LFS — tracks large model files
+# These files are too big for regular git but needed on the server
+# Git LFS gives you 1GB free on GitHub — more than enough
+
+models/*.cbm
+models/*.pkl
+models/*.txt
+models/lgbm_model.txt
+models/meta_lgbm_model.txt
+models/xgb_model.json

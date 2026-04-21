@@ -1,0 +1,18 @@
+{
+  "meta_cv_auc": 0.7859,
+  "meta_threshold": 0.8000000000000003,
+  "expected_win_rate": 0.882,
+  "meta_features": 54,
+  "top_meta_features": [
+    "displacement_strength",
+    "sweep_wick_ratio",
+    "close_pos_in_bar",
+    "days_to_expiry",
+    "xgb_oof_prob",
+    "lgbm_oof_prob",
+    "vwap_deviation",
+    "catboost_oof_prob",
+    "adx_di_minus",
+    "adx_di_plus"
+  ]
+}

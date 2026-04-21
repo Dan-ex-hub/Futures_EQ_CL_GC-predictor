@@ -1,0 +1,1 @@
+{"threshold": 0.55, "cat_features": ["htf_bias", "amd_phase", "bos_choch", "mtf_aligned", "candle_pos_in_4h", "hmm_regime", "is_trending_regime", "is_friday_close", "is_month_end"], "cv_auc": 0.7621}

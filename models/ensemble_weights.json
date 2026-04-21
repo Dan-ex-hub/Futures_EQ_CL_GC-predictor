@@ -1,0 +1,16 @@
+{
+  "weights": {
+    "lgbm": 0.4,
+    "xgb": 0.3,
+    "catboost": 0.3
+  },
+  "model_order": [
+    "lgbm",
+    "xgb",
+    "catboost"
+  ],
+  "threshold": 0.55,
+  "simple_auc": 0.653,
+  "ridge_auc": 0.6546,
+  "ensemble_auc": 0.653
+}
